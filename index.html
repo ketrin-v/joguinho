@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>🏁 CORRIDA | Estrada preta com 6 pistas verticais</title>
+    <style>
+        * {
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            background: linear-gradient(145deg, #0a1f1a 0%, #0b2b22 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Segoe UI', 'Press Start 2P', 'Courier New', monospace;
+            padding: 20px;
+        }
+
+        .game-container {
+            background: #172c24;
+            border-radius: 48px;
+            padding: 20px 25px 25px 25px;
+            box-shadow: 0 20px 35px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255,255,255,0.1);
+            border: 1px solid rgba(255,200,100,0.4);
+        }
+
+        canvas {
+            display: block;
+            margin: 0 auto;
+            border-radius: 24px;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.5), inset 0 0 0 2px rgba(255,240,170,0.3);
+            cursor: none;
+            background-color: #0a0a0a;
+        }
+
+        .info-panel {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            margin-top: 18px;
+            margin-bottom: 12px;
+            gap: 20px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .score-box, .speed-box {
+            background: #000000aa;
+            backdrop-filter: blur(4px);
+            border-radius: 60px;
+            padding: 6px 20px;
+            font-weight: bold;
+            font-size: 1.5rem;
+            letter-spacing: 1px;
+            color: #ffdd88;
+            text-shadow: 0 2px 0 #5a3e00;
+            font-family: monospace;
+            border: 1px solid #ffaa55;
+            box-shadow: inset 0 1px 2px rgba(0,0,0,0.5), 0 3px 0 #3a2a0a;
+        }
+
+        .score-box span, .speed-box span {
+            color: #f5f5dc;
+            font-size: 1rem;
+            margin-right: 10px;
+            text-shadow: none;
+        }
+
+        button {
+            background: #ffaa44;
+            border: none;
+            font-size: 1.2rem;
+            font-weight: bold;
+            padding: 8px 24px;
+            border-radius: 40px;
+            font-family: inherit;
+            color: #1f3a3f;
+            cursor: pointer;
+            transition: 0.1s linear;
+            box-shadow: 0 5px 0 #8b5a2b;
+            letter-spacing: 1px;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        button:active {
+            transform: translateY(3px);
+            box-shadow: 0 2px 0 #8b5a2b;
+        }
+
+        .controls {
+            background: #0e1c1f80;
+            border-radius: 40px;
+            padding: 6px 20px;
+            font-size: 0.85rem;
+            color: #ddd;
+            text-align: center;
+            backdrop-filter: blur(5px);
+            margin-top: 15px;
+            display: inline-block;
+        }
+
+        .footer {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-top: 8px;
+        }
+    </style>
+</head>
+<body>
+<div>
+    <div class="game-container">
+        <canvas id="raceCanvas" width="850" height="550"></canvas>
+        
+        <div class="info-panel">
+            <div class="score-box">
+                <span>🏆 PONTOS</span>
+                <span id="scoreValue">0</span>
+            </div>
+            <div class="speed-box">
+                <span>⚡ VELOCIDADE</span>
+                <span id="speedValue">4.0</span>
+            </div>
+        </div>
+        
+        <div class="footer">
+            <div class="controls">
+                🎮 ↑ (cima) ↓ (baixo) ← (trás) → (frente)
+            </div>
+            <button id="restartButton">
+                🔄 REINICIAR CORRIDA
+            </button>
+        </div>
+        <div style="text-align: center; margin-top: 12px; font-size: 0.75rem; color: #bde0bf;">
+            🛣️ Estrada preta • 6 pistas verticais • Linha amarela central
+        </div>
+    </div>
+</div>
+
+<script>
+    (function() {
+        // ---------- CANVAS ----------
+        const canvas = document.getElementById('raceCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        const CANVAS_W = 850;
+        const CANVAS_H = 550;
+        canvas.width = CANVAS_W;
+        canvas.height = CANVAS_H;
+        
+        const CAR_SIZE = 54;
+        
+        // ---------- JOGADOR ----------
+        let player = {
+            x: 70,
+            y: CANVAS_H/2 - CAR_SIZE/2,
+            width: CAR_SIZE,
+            height: CAR_SIZE,
+            emoji: "🚗"
+        };
+        
+        // ---------- OBSTÁCULOS (carros que vêm da direita para esquerda) ----------
+        let obstacles = [];
+        
+        // Estado do jogo
+        let gameOver = false;
+        let score = 0;
+        let currentSpeed = 4.0;
+        const MAX_SPEED = 9.5;
+        
+        // Aumento de velocidade: a cada 20 pontos, +0.1
+        let nextSpeedThreshold = 20;
+        
+        // Spawn de obstáculos
+        let frameDelayCounter = 0;
+        let spawnDelayFrames = 45;      // será ajustado dinamicamente
+        const MIN_SPAWN_FRAMES = 16;
+        const BASE_SPAWN_DELAY = 45;
+        
+        // Chance de spawn duplo (carro extra) aumenta com a velocidade
+        let extraCarChance = 0.0;
+        
+        // Controles
+        let moveUp = false;
+        let moveDown = false;
+        let moveBack = false;
+        let moveForward = false;
+        const PLAYER_SPEED = 6.2;
+        
+        // Variedade de inimigos
+        const enemyCarEmojis = ["🚙", "🚕", "🚓", "🚑", "🚒", "🚐", "🚚", "🚛", "🚜", "🏎️", "🚘", "🚖", "🚗"];
+        
+        // Elementos UI
+        const scoreSpan = document.getElementById('scoreValue');
+        const speedSpan = document.getElementById('speedValue');
+        const restartBtn = document.getElementById('restartButton');
+        
+        // ---------- CONFIGURAÇÃO DA ESTRADA (6 PISTAS VERTICAIS, FUNDO PRETO) ----------
+        const NUM_FAIXAS = 6;
+        let faixasX = [];
+        const espacamento = CANVAS_W / NUM_FAIXAS;
+        for (let i = 0; i <= NUM_FAIXAS; i++) {
+            faixasX.push(i * espacamento);
+        }
+        const LINHA_CENTRAL_INDEX = 3;  // linha amarela separa faixa 2 e 3 (índice 3)
+        
+        function updateUI() {
+            scoreSpan.innerText = Math.floor(score);
+            speedSpan.innerText = currentSpeed.toFixed(1);
+        }
+        
+        function recalcDifficulty() {
+            // Ajuste do spawn delay baseado na velocidade
+            let delay = BASE_SPAWN_DELAY - (currentSpeed - 4.0) * 3.8;
+            if (delay < MIN_SPAWN_FRAMES) delay = MIN_SPAWN_FRAMES;
+            spawnDelayFrames = Math.floor(delay);
+            
+            // Chance de carro extra: a cada 0.5 de velocidade acima de 4.0, aumenta 12% (ex: 4.5->12%, 5.0->24%, ... até 70%)
+            let extra = (currentSpeed - 4.0) / 0.5 * 0.12;
+            if (extra > 0.7) extra = 0.7;
+            extraCarChance = extra;
+        }
+        
+        // Aumenta velocidade de 0.1 em 0.1 a cada 20 pontos
+        function tryIncreaseSpeed() {
+            if (currentSpeed >= MAX_SPEED) return;
+            if (score >= nextSpeedThreshold) {
+                currentSpeed = Math.min(currentSpeed + 0.1, MAX_SPEED);
+                nextSpeedThreshold += 20;
+                currentSpeed = parseFloat(currentSpeed.toFixed(1));
+                recalcDifficulty();
+                updateUI();
+            }
+        }
+        
+        function spawnObstacle(forceExtra = false) {
+            if (gameOver) return;
+            const randY = Math.random() * (CANVAS_H - CAR_SIZE);
+            const randomCar = enemyCarEmojis[Math.floor(Math.random() * enemyCarEmojis.length)];
+            obstacles.push({
+                x: CANVAS_W,
+                y: randY,
+                width: CAR_SIZE,
+                height: CAR_SIZE,
+                emoji: randomCar
+            });
+            if (forceExtra) {
+                const randY2 = Math.random() * (CANVAS_H - CAR_SIZE);
+                const randomCar2 = enemyCarEmojis[Math.floor(Math.random() * enemyCarEmojis.length)];
+                obstacles.push({
+                    x: CANVAS_W + 15,
+                    y: randY2,
+                    width: CAR_SIZE,
+                    height: CAR_SIZE,
+                    emoji: randomCar2
+                });
+            }
+        }
+        
+        function resetGame() {
+            gameOver = false;
+            score = 0;
+            obstacles = [];
+            currentSpeed = 4.0;
+            nextSpeedThreshold = 20;
+            frameDelayCounter = 0;
+            extraCarChance = 0.0;
+            
+            player.x = 70;
+            player.y = CANVAS_H/2 - CAR_SIZE/2;
+            player.x = Math.min(Math.max(player.x, 10), CANVAS_W - CAR_SIZE - 10);
+            player.y = Math.min(Math.max(player.y, 5), CANVAS_H - CAR_SIZE - 5);
+            
+            moveUp = false;
+            moveDown = false;
+            moveBack = false;
+            moveForward = false;
+            
+            recalcDifficulty();
+            updateUI();
+        }
+        
+        function collision(ax, ay, aw, ah, bx, by, bw, bh) {
+            return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+        }
+        
+        // ---------- LÓGICA PRINCIPAL ----------
+        function updateGame() {
+            if (gameOver) return;
+            
+            if (moveUp) player.y -= PLAYER_SPEED;
+            if (moveDown) player.y += PLAYER_SPEED;
+            if (moveBack) player.x -= PLAYER_SPEED;
+            if (moveForward) player.x += PLAYER_SPEED;
+            
+            player.x = Math.min(Math.max(player.x, 10), CANVAS_W - CAR_SIZE - 10);
+            player.y = Math.min(Math.max(player.y, 5), CANVAS_H - CAR_SIZE - 5);
+            
+            for (let i = 0; i < obstacles.length; i++) {
+                obstacles[i].x -= currentSpeed;
+            }
+            
+            for (let i = 0; i < obstacles.length; i++) {
+                const obs = obstacles[i];
+                if (collision(player.x, player.y, CAR_SIZE, CAR_SIZE, obs.x, obs.y, CAR_SIZE, CAR_SIZE)) {
+                    gameOver = true;
+                    return;
+                }
+            }
+            
+            let anyRemoved = false;
+            for (let i = obstacles.length-1; i >= 0; i--) {
+                if (obstacles[i].x + CAR_SIZE < 0) {
+                    obstacles.splice(i,1);
+                    score += 10;
+                    anyRemoved = true;
+                }
+            }
+            
+            if (anyRemoved) {
+                tryIncreaseSpeed();
+                updateUI();
+            }
+            
+            frameDelayCounter++;
+            if (frameDelayCounter >= spawnDelayFrames) {
+                const shouldSpawnExtra = (Math.random() < extraCarChance);
+                spawnObstacle(shouldSpawnExtra);
+                frameDelayCounter = 0;
+            }
+            
+            updateUI();
+        }
+        
+        // ---------- DESENHO DA ESTRADA: FUNDO PRETO, 6 PISTAS VERTICAIS E LINHA AMARELA ----------
+        function drawRoad() {
+            // Fundo preto
+            ctx.fillStyle = "#0a0a0a";
+            ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+            
+            // Desenha as linhas verticais separando as pistas
+            ctx.lineWidth = 3;
+            for (let i = 0; i < faixasX.length; i++) {
+                const x = faixasX[i];
+                if (x === 0 || x === CANVAS_W) continue; // não desenha bordas extremas
+                
+                if (i === LINHA_CENTRAL_INDEX) {
+                    ctx.strokeStyle = "#FFCC00";  // amarela central
+                    ctx.lineWidth = 5;
+                } else {
+                    ctx.strokeStyle = "#FFFFFF";  // brancas
+                    ctx.lineWidth = 3;
+                }
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, CANVAS_H);
+                ctx.stroke();
+            }
+            
+            // Linhas laterais de acostamento (opcional, cinza)
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = "#888888";
+            ctx.beginPath();
+            ctx.moveTo(8, 0);
+            ctx.lineTo(8, CANVAS_H);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(CANVAS_W - 8, 0);
+            ctx.lineTo(CANVAS_W - 8, CANVAS_H);
+            ctx.stroke();
+        }
+        
+        function drawPlayer() {
+            ctx.save();
+            ctx.translate(player.x + CAR_SIZE/2, player.y + CAR_SIZE/2);
+            ctx.scale(-1, 1);
+            ctx.translate(-(player.x + CAR_SIZE/2), -(player.y + CAR_SIZE/2));
+            
+            ctx.shadowBlur = 8;
+            ctx.shadowColor = "rgba(0,0,0,0.6)";
+            ctx.font = `${CAR_SIZE}px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji"`;
+            ctx.textBaseline = "top";
+            ctx.fillStyle = "#fff3cf";
+            ctx.fillText(player.emoji, player.x, player.y);
+            ctx.shadowBlur = 4;
+            ctx.fillText(player.emoji, player.x, player.y);
+            ctx.shadowBlur = 0;
+            ctx.restore();
+            
+            ctx.font = "26px emoji";
+            ctx.fillStyle = "rgba(200,200,180,0.7)";
+            ctx.fillText("💨", player.x-18, player.y+12);
+            ctx.fillText("💨", player.x-28, player.y+32);
+            ctx.fillStyle = "#FFAA33";
+            ctx.font = "18px emoji";
+            ctx.fillText("✨", player.x + CAR_SIZE - 12, player.y + 12);
+            ctx.fillText("✨", player.x + CAR_SIZE - 12, player.y + CAR_SIZE - 22);
+        }
+        
+        function drawObstacles() {
+            for (let obs of obstacles) {
+                ctx.font = `${CAR_SIZE}px "Segoe UI Emoji", "Apple Color Emoji"`;
+                ctx.textBaseline = "top";
+                ctx.shadowBlur = 5;
+                ctx.shadowColor = "#4a0000";
+                ctx.fillStyle = "#ffeecc";
+                ctx.fillText(obs.emoji, obs.x, obs.y);
+                ctx.shadowBlur = 0;
+            }
+        }
+        
+        function drawHUD() {
+            ctx.font = "bold 26px 'Courier New', monospace";
+            ctx.fillStyle = "#FFF2B5";
+            ctx.shadowBlur = 0;
+            ctx.fillText(`🏁 ${Math.floor(score)}`, 22, 55);
+            ctx.font = "bold 20px monospace";
+            ctx.fillStyle = "#FFC857";
+            ctx.fillText(`⚡ ${currentSpeed.toFixed(1)}`, CANVAS_W-110, 55);
+            
+            ctx.font = "14px monospace";
+            ctx.fillStyle = "#bcdd9c";
+            ctx.fillText("↑ cima", 22, CANVAS_H-30);
+            ctx.fillText("↓ baixo", 22, CANVAS_H-18);
+            ctx.fillText("← trás", 22, CANVAS_H-6);
+            ctx.fillText("→ frente", 95, CANVAS_H-6);
+            ctx.fillText("← CARROS VÊM DA DIREITA →", CANVAS_W-230, CANVAS_H-15);
+            
+            if (gameOver) {
+                ctx.fillStyle = "rgba(0,0,0,0.78)";
+                ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+                ctx.font = "800 44px 'Segoe UI', monospace";
+                ctx.fillStyle = "#ff7744";
+                ctx.fillText("💥 GAME OVER 💥", CANVAS_W/2-180, CANVAS_H/2-60);
+                ctx.font = "24px monospace";
+                ctx.fillStyle = "#ffbe8c";
+                ctx.fillText("Clique em REINICIAR", CANVAS_W/2-130, CANVAS_H/2+25);
+                ctx.font = "58px emoji";
+                ctx.fillStyle = "#ffaa55";
+                ctx.fillText("🚧", CANVAS_W/2-40, CANVAS_H/2+90);
+            }
+        }
+        
+        function draw() {
+            drawRoad();
+            drawObstacles();
+            drawPlayer();
+            drawHUD();
+        }
+        
+        // ---------- CONTROLE TECLADO ----------
+        function handleKeyDown(e) {
+            if (gameOver) return;
+            const key = e.key;
+            if (key === 'ArrowUp') { moveUp = true; e.preventDefault(); }
+            else if (key === 'ArrowDown') { moveDown = true; e.preventDefault(); }
+            else if (key === 'ArrowLeft') { moveBack = true; e.preventDefault(); }
+            else if (key === 'ArrowRight') { moveForward = true; e.preventDefault(); }
+        }
+        
+        function handleKeyUp(e) {
+            const key = e.key;
+            if (key === 'ArrowUp') { moveUp = false; e.preventDefault(); }
+            else if (key === 'ArrowDown') { moveDown = false; e.preventDefault(); }
+            else if (key === 'ArrowLeft') { moveBack = false; e.preventDefault(); }
+            else if (key === 'ArrowRight') { moveForward = false; e.preventDefault(); }
+        }
+        
+        let animationId = null;
+        function gameLoop() {
+            updateGame();
+            draw();
+            animationId = requestAnimationFrame(gameLoop);
+        }
+        
+        function preventContext(e) { e.preventDefault(); }
+        
+        function init() {
+            resetGame();
+            updateUI();
+            
+            window.addEventListener('keydown', handleKeyDown);
+            window.addEventListener('keyup', handleKeyUp);
+            canvas.addEventListener('contextmenu', preventContext);
+            canvas.addEventListener('dragstart', preventContext);
+            
+            restartBtn.addEventListener('click', () => {
+                resetGame();
+                gameOver = false;
+                updateUI();
+                frameDelayCounter = 0;
+                obstacles = [];
+            });
+            
+            window.addEventListener('keydown', function(e) {
+                if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                    if (e.target === document.body || e.target === document.documentElement) e.preventDefault();
+                }
+            });
+            
+            gameLoop();
+        }
+        
+        init();
+    })();
+</script>
+</body>
+</html>
